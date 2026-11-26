@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>Reçus 4.4</title>
+<title>Reçus 4.5</title>
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Reçus">
@@ -186,7 +186,6 @@
   <div class="barre">
     <input type="text" id="cmd" placeholder="Ex : Frédéric · Rémi pour hier · «André Bobov»"
            autocomplete="off" autocorrect="off" autocapitalize="words">
-    <button onclick="executer()">OK</button>
   </div>
   <div class="rangee">
     <button onclick="modeCapture()">📷 Capture</button>
@@ -195,7 +194,7 @@
     <button onclick="basculer('images')">🖼 Images</button>
     <button onclick="basculer('reglages')">⚙️</button>
   </div>
-  <button class="btn-envoyer" id="btnEnvoyer" onclick="envoyerRecu(false)">📤 Envoyer le reçu (PDF)</button>
+  <button class="btn-envoyer" id="btnEnvoyer" onclick="boutonPrincipal()">OK</button>
   <div class="msg" id="msg">Tapez un prénom, puis OK — le reçu se génère automatiquement.</div>
 
   <!-- Choix en cas de doublon -->
@@ -236,6 +235,7 @@
       <div><b>=Nom</b> → retirer les honoraires attitrés, retour au tarif de base</div>
       <div><b>⚙️ Réglages</b> → changement global du tarif de base (tous les clients sans tarif attitré)</div>
       <div class="g-titre">Reçu et export</div>
+      <div><b>Bouton bleu</b> → « OK » tant que vous écrivez ; une fois le reçu à l'écran il devient « 📤 Envoyer le reçu de … ». Si vous retapez un nom, il redevient « OK ».</div>
       <div><b>📤 Envoyer le reçu</b> → après OK, vérifiez le reçu à l'écran (le bouton indique le nom du client), puis touchez-le : crée le PDF « Reçu XXaammjj.pdf » et ouvre le partage (choisir Gmail). Envoi immédiat sans vérification : option dans ⚙️</div>
       <div><b>📷 Capture</b> → masque l'interface pour la capture d'écran ; toucher le reçu pour revenir</div>
       <div>Tous les champs du reçu sont modifiables d'un tap direct (numéro, nom, date, montant, motif, observations)</div>
@@ -317,7 +317,7 @@
   </div>
 </div>
 
-<div class="version">Version 4.4</div>
+<div class="version">Version 4.5</div>
 
 <script>
 /* ================= DONNÉES ================= */
@@ -633,6 +633,7 @@ function genererRecu(nom, date, montant, num, mentionRemplace){
   histo.unshift({ num, nom, date: dateTxt, montant: montantTxt, service: prat.service, remplace: mentionRemplace || null, quand: Date.now() });
   if (histo.length > 200) histo.length = 200;
   sauver(); afficherHisto();
+  document.getElementById('cmd').value = '';
   majBoutonEnvoyer();
   message('✓ Reçu ' + num + (mentionRemplace ? ' (remplacement)' : '') + ' pour ' + nom + ' — vérifiez-le ci-dessous, puis touchez Envoyer.');
   if (prat.autoPartage === true) envoyerRecu(true);
@@ -857,6 +858,7 @@ function message(txt, err){
   const m = document.getElementById('msg');
   m.textContent = txt;
   m.className = 'msg ' + (err ? 'err' : 'ok');
+  majBoutonEnvoyer();   // le bouton reflète toujours l'état du champ
 }
 function modeCapture(){ document.body.classList.add('capture'); }
 function quitterCapture(e){
@@ -1065,14 +1067,38 @@ function envoyerRecu(auto){
   else attendreImages().then(() => partagerRecu(auto));
 }
 
-/* Le bouton Envoyer affiche le client et le numéro du reçu à l'écran (évite d'envoyer le mauvais reçu) */
-function majBoutonEnvoyer(){
+/* Bouton unique : « OK » quand le champ contient du texte (ou qu'aucun reçu n'est affiché),
+   « Envoyer le reçu de … » quand le champ est vide et qu'un reçu est à l'écran. */
+let moment_bascule = 0;
+function recuAffiche(){
   const d = lireRecu();
-  document.getElementById('btnEnvoyer').textContent =
-    (d.num && d.num !== '—' && d.client && d.client !== '—')
-      ? '📤 Envoyer le reçu de ' + d.client + ' (' + d.num + ')'
-      : '📤 Envoyer le reçu (PDF)';
+  return (d.num && d.num !== '—' && d.client && d.client !== '—') ? d : null;
 }
+function modeEnvoi(){
+  return !document.getElementById('cmd').value.trim() && !!recuAffiche();
+}
+function majBoutonEnvoyer(){
+  const b = document.getElementById('btnEnvoyer');
+  const envoi = modeEnvoi();
+  const txt = envoi
+    ? '📤 Envoyer le reçu de ' + recuAffiche().client + ' (' + recuAffiche().num + ')'
+    : 'OK';
+  if (b.textContent !== txt){
+    if (envoi && b.textContent === 'OK') moment_bascule = Date.now();
+    b.textContent = txt;
+  }
+}
+function boutonPrincipal(){
+  if (!modeEnvoi()){
+    if (!document.getElementById('cmd').value.trim())
+      return message('Écrivez un nom (ex. Frédéric, ou Rémi pour hier), puis OK.', true);
+    return executer();
+  }
+  // Un double-tap sur OK ne doit pas ouvrir le partage avant que le reçu soit vu
+  if (Date.now() - moment_bascule < 800) return;
+  envoyerRecu(false);
+}
+document.getElementById('cmd').addEventListener('input', majBoutonEnvoyer);
 ['rNum', 'rClient'].forEach(id => document.getElementById(id).addEventListener('input', majBoutonEnvoyer));
 
 /* ================= INIT ================= */
@@ -1085,6 +1111,7 @@ try {
   }
 } catch (e) {}
 afficherImages();
+majBoutonEnvoyer();
 afficherClients();
 afficherHisto();
 chargerReglagesUI();
